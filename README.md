@@ -266,3 +266,29 @@ This is a faithful approximation of 3.8.0 behaviour, not the granular grant map;
 when Leantime ships the permission engine the check can be swapped for a
 grant-map-backed one. Admin-only, like the reverse lookup, so the role topology
 cannot be enumerated through the API.
+
+### Read visibility — accessible projects
+
+A companion admin-only `@api` returns, in one call, the project IDs a user can
+read — so a backend can compute a user's effective read scope without probing
+`tickets.view` per candidate project.
+
+```
+POST /api/jsonrpc
+X-API-KEY: <admin API key>
+
+{ "jsonrpc": "2.0", "id": 1,
+  "method": "leantime.rpc.AdvancedOidc.ProjectPermissions.getProjectsUserHasAccessTo",
+  "params": { "userId": 42 } }
+```
+
+Returns an integer array of accessible project IDs (e.g. `[6, 7, 13]`), or `[]`
+when there is no access. The visibility is whatever Leantime's own
+`Projects::getProjectsUserHasAccessTo()` grants (project assignment +
+client-manager + global admin/owner "all projects" + publicly-visible
+projects), across all statuses (closed projects included). Admin-only.
+
+The wrapper hardens the contract beyond the core method: `userId <= 0` and
+user IDs that do not exist both return `[]` — they are never reinterpreted as
+"the calling session user" (core's behaviour for `0`), and a non-existent user
+does not inherit the publicly-visible (`psettings='all'`) project list.

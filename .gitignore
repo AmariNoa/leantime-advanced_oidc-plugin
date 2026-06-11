@@ -35,3 +35,6 @@ composer.phar
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Handoff / working notes (input docs, may carry internal references; not distributed)
+/HANDOFF-*.md

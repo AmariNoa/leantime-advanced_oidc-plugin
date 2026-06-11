@@ -109,6 +109,54 @@ class ProjectPermissions
         return true;
     }
 
+    /**
+     * Project IDs the given user can access (read visibility), evaluated the way
+     * Leantime itself does via Projects::getProjectsUserHasAccessTo() — project
+     * assignment + client-manager + global admin/owner "all projects". Returns a
+     * plain list of integer project IDs; empty for an unknown user or no access.
+     *
+     * Lets the core orchestrator compute a user's effective read scope in ONE
+     * call instead of probing tickets.view per candidate project. Admin-only,
+     * like the other probes, so the project topology cannot be enumerated by an
+     * arbitrary API key. Contract owner: Amari Synapse Orchestrator
+     * (docs/scope-origin-access.md §4 / D-033).
+     *
+     * @return int[]
+     *
+     * @api
+     */
+    public function getProjectsUserHasAccessTo(int $userId): array
+    {
+        if (! Auth::userIsAtLeast(Roles::$admin)) {
+            throw new \Exception('Not authorized to list accessible projects.');
+        }
+
+        // Contract hardening, beyond what the core method guarantees:
+        // - userId <= 0 would be read by core as "the session user" (the calling
+        //   admin API key) and return ITS visibility — never what the caller
+        //   meant by an explicit id, so reject it here.
+        // - a non-existent user would still match publicly-visible projects
+        //   (psettings='all') in the core SQL; the contract wants [] for
+        //   unknown users, so require the user row to exist.
+        if ($userId <= 0 || ! is_array($this->userRepo->getUser($userId))) {
+            return [];
+        }
+
+        $projects = $this->projects->getProjectsUserHasAccessTo($userId);
+        if (! is_array($projects)) {
+            return [];
+        }
+
+        $ids = [];
+        foreach ($projects as $p) {
+            if (is_array($p) && isset($p['id'])) {
+                $ids[] = (int) $p['id'];
+            }
+        }
+
+        return array_values(array_unique($ids));
+    }
+
     /** The user's global role NAME (zp_user.role is numeric), or '' if unknown. */
     private function globalRoleName(int $userId): string
     {
