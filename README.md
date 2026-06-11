@@ -222,3 +222,47 @@ X-API-KEY: <admin API key>
 
 Returns the Leantime `userId` (int), or `null` if the subject is not linked. The
 calling API-key user must be an **admin**.
+
+## Project permission check (for a trusted backend)
+
+A second admin-only `@api` lets a backend ask whether a specific user may perform
+a specific action in a project, so it can authorize a write the way Leantime
+itself would — project-aware, membership-checked — instead of a flat global
+"role ≥ editor" heuristic.
+
+```
+POST /api/jsonrpc
+X-API-KEY: <admin API key>
+
+{ "jsonrpc": "2.0", "id": 1,
+  "method": "leantime.rpc.AdvancedOidc.ProjectPermissions.userHasPermissionInProject",
+  "params": { "userId": 42, "permissionKey": "tickets.create", "projectId": 7 } }
+```
+
+Returns `true`/`false`. `permissionKey` is a `domain.action` key; `projectId` may
+be omitted/`null` for company-wide checks. The decision:
+
+1. **effective role** — replicates Leantime 3.8.0's `Auth::getRoleToCheck()` for
+   that user: manager/admin/owner keep their global role on every project; below
+   manager an explicit project role wins, else the global role is inherited;
+2. **capability** — the effective role must rank at least as high as the
+   permission's minimum role;
+3. **data access** — for project-scoped keys against a concrete project,
+   non-admin/owner users must be assigned to that project (admin/owner access all
+   projects).
+
+Because Leantime 3.8.0 has **no per-permission grant map** (the native permission
+engine — `PermissionService` / `zp_role_permissions` — is unreleased master code,
+absent from 3.8.0), authorization is **role-threshold** against a small built-in
+map derived from 3.8.0's own gates. Keys not in the map are denied (fail-closed):
+
+| `permissionKey` | minimum role |
+| --- | --- |
+| `tickets.view` | readonly |
+| `tickets.comment` | commenter |
+| `tickets.create` / `tickets.edit` / `tickets.delete` / `tickets.upload` | editor |
+
+This is a faithful approximation of 3.8.0 behaviour, not the granular grant map;
+when Leantime ships the permission engine the check can be swapped for a
+grant-map-backed one. Admin-only, like the reverse lookup, so the role topology
+cannot be enumerated through the API.
