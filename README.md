@@ -21,8 +21,10 @@ flow** instead:
   roles in the access token, not the ID token, by default);
 - **matches by the immutable `sub`**, learning the link from email on first
   sight and (optionally) **auto-provisioning** a new Leantime user;
-- exposes an **admin-only JSON-RPC reverse lookup** `sub → Leantime userId` for
-  a trusted backend (e.g. an orchestrator BFF).
+- exposes **admin-only JSON-RPC methods for a trusted backend** (e.g. an
+  orchestrator BFF): a `sub → Leantime userId` reverse lookup, a per-user
+  project-permission check, and a per-user read-visibility lookup (the project
+  IDs a user can access).
 
 It is a clean-room implementation built on Leantime's own AGPL core primitives
 (`Environment`, `Auth::setUserSession`, `Users` repository, the plugin
@@ -201,8 +203,9 @@ so you can re-enable the plugin later without re-learning links.
   for matching; email is consulted **only** at link time.
 - When roles are taken from the access token (ID-token fallback), that token's
   **signature / issuer / expiry** are verified before its roles are trusted.
-- The reverse lookup is **admin-only** to prevent enumerating the `sub → user`
-  mapping.
+- All JSON-RPC methods for backends (subject reverse lookup, project-permission
+  check, read-visibility lookup) are **admin-only**, so the `sub → user` mapping
+  and the role/project topology cannot be enumerated through the API.
 - **Fail-closed everywhere**: invalid state, token/signature failure,
   `email_verified=false`, missing email/sub, an unconfigured allowlist, and a
   role mismatch all reject the login.
