@@ -1,0 +1,26 @@
+{
+    "name": "amarinoa/advanced-oidc",
+    "description": "Advanced OIDC login for Leantime. Replaces core OIDC with a self-hosted authorization-code flow that verifies the ID token (signature/issuer/aud/exp/email_verified), gates login on configurable IdP roles, and matches users by the immutable subject (sub) with email-fallback learning and optional auto-provisioning. Stores sub->user links in zp_oidc_links and exposes an admin-only JSON-RPC reverse lookup. Clean-room AGPL implementation.",
+    "version": "1.0.0",
+    "type": "plugin",
+    "license": "AGPL-3.0-only",
+    "authors": [
+        {
+            "name": "AmariNoa",
+            "email": "amarinoa@outlook.jp"
+        }
+    ],
+    "homepage": "https://github.com/AmariNoa/leantime-advanced_oidc-plugin",
+    "keywords": [
+        "leantime",
+        "plugin",
+        "oidc",
+        "openid-connect",
+        "sso",
+        "keycloak",
+        "authentication"
+    ],
+    "require": {
+        "leantime/leantime": ">=3.8"
+    }
+}
