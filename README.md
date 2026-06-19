@@ -142,6 +142,25 @@ plugin can target IdPs other than Keycloak:
 | `OIDC_AUTH_ALLOWED_ROLES` | Comma-separated IdP roles permitted to sign in. **Empty/unset = deny everyone** (fail-closed); must be set explicitly. |
 | `OIDC_AUTH_ROLES_CLAIM` | Dot-path to the roles array, looked up in the ID token then the verified access token. Default `realm_access.roles` (Keycloak realm roles). For client roles use e.g. `resource_access.<client>.roles`. |
 | `OIDC_AUTH_REDIRECT_URI` | Optional explicit redirect URI. Defaults to `<BASE_URL>/advancedOidc/callback` — register this in the IdP client. |
+| `OIDC_PAT_ISSUE_ROLES` | Comma-separated IdP roles that entitle a user to **issue Personal Access Tokens** via the companion `PersonalAccessTokenAuth` plugin. Independent of `OIDC_AUTH_ALLOWED_ROLES` (login). Empty/unset = no one may issue (fail-closed). Read from the same claim as the login gate (`OIDC_AUTH_ROLES_CLAIM`). |
+
+### PAT issuance integration (PersonalAccessTokenAuth plugin)
+
+When the companion [`PersonalAccessTokenAuth`](https://github.com/AmariNoa/leantime-personal_access_token_auth-plugin)
+plugin runs in **OIDC-connect mode**, this plugin decides, at login, whether the
+user may issue Personal Access Tokens: it checks `OIDC_PAT_ISSUE_ROLES` against
+the verified IdP roles and
+
+- writes a boolean session signal (`advancedOidc.patIssueAllowed`) the PAT plugin
+  reads when rendering its token UI and creating tokens, and
+- when the user is **not** entitled, asks the PAT plugin (if installed) to
+  **revoke any tokens that user already holds** — so losing the IdP role purges
+  the user's PATs on their next login.
+
+The call into the PAT plugin is guarded by `class_exists`, so AdvancedOidc works
+unchanged when the PAT plugin is absent. Already-issued tokens are otherwise not
+affected by a role change until the next login (PAT *authentication* does not
+re-check IdP roles).
 
 ### Identity provider setup (e.g. Keycloak)
 

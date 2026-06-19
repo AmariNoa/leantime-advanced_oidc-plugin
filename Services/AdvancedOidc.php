@@ -178,6 +178,12 @@ class AdvancedOidc
 
         $this->authService->setUserSession($user, false);
 
+        // Bridge the verified IdP roles to the PersonalAccessTokenAuth plugin so
+        // it can gate PAT issuance on an IdP role. Runs AFTER setUserSession so
+        // the session/userdata is the just-authenticated user. No-op if that
+        // plugin is not installed.
+        $this->applyPatEntitlement((int) ($user['id'] ?? 0), $roles);
+
         return Frontcontroller::redirect(BASE_URL.'/dashboard/home');
     }
 
@@ -322,6 +328,65 @@ class AdvancedOidc
         $claim = trim((string) env('OIDC_AUTH_ROLES_CLAIM', ''));
 
         return $claim !== '' ? $claim : 'realm_access.roles';
+    }
+
+    // --- PAT issuance entitlement (PersonalAccessTokenAuth integration) ----
+
+    /**
+     * Forward the verified IdP roles to the PersonalAccessTokenAuth plugin so it
+     * can gate Personal Access Token issuance on an IdP role (instead of a
+     * Leantime role).
+     *
+     * Writes a boolean session signal the PAT plugin reads in its browser flow,
+     * and — when the user is NOT entitled — asks the PAT plugin (if installed) to
+     * revoke any tokens that user already holds. The PAT plugin itself decides
+     * whether its OIDC-connect mode is active; this only forwards the signal.
+     *
+     * Entitlement = the user holds at least one role listed in
+     * OIDC_PAT_ISSUE_ROLES (unset/empty => nobody is entitled, fail-closed).
+     * This list is independent of the login gate OIDC_AUTH_ALLOWED_ROLES.
+     *
+     * @param  array<int, string>  $roles  roles already extracted+verified for login
+     */
+    private function applyPatEntitlement(int $userId, array $roles): void
+    {
+        $patRoles = $this->patIssueRoles();
+        $allowed = $patRoles !== [] && array_intersect($patRoles, $roles) !== [];
+
+        // Session signal consumed by PersonalAccessTokenAuth\Services\IssuancePolicy.
+        // The key lives in this plugin's advancedOidc.* namespace by contract.
+        session(['advancedOidc.patIssueAllowed' => $allowed]);
+
+        if ($allowed || $userId <= 0) {
+            return;
+        }
+
+        // Not entitled: let the PAT plugin revoke this user's tokens. Optional
+        // integration — guarded so AdvancedOidc works without the PAT plugin.
+        $policyClass = 'Leantime\\Plugins\\PersonalAccessTokenAuth\\Services\\IssuancePolicy';
+        if (! class_exists($policyClass)) {
+            return;
+        }
+
+        try {
+            app()->make($policyClass)->enforceAtLogin($userId);
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    /**
+     * IdP roles that entitle a user to issue Personal Access Tokens, from
+     * OIDC_PAT_ISSUE_ROLES (comma-separated). Empty/unset => no one is entitled
+     * (fail-closed).
+     *
+     * @return array<int, string>
+     */
+    private function patIssueRoles(): array
+    {
+        $raw = (string) env('OIDC_PAT_ISSUE_ROLES', '');
+
+        return array_values(array_filter(array_map('trim', explode(',', $raw)), static fn ($r) => $r !== ''));
     }
 
     // --- Token exchange / discovery --------------------------------------
