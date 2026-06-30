@@ -178,6 +178,12 @@ class AdvancedOidc
 
         $this->authService->setUserSession($user, false);
 
+        // Remember this session was established via OIDC and keep the verified
+        // id_token for an RP-initiated logout (id_token_hint). Both are consumed
+        // and cleared by the /advancedOidc/logout flow.
+        session(['advancedOidc.viaOidc' => true]);
+        session(['advancedOidc.idToken' => $idToken]);
+
         // Bridge the verified IdP roles to the PersonalAccessTokenAuth plugin so
         // it can gate PAT issuance on an IdP role. Runs AFTER setUserSession so
         // the session/userdata is the just-authenticated user. No-op if that
@@ -185,6 +191,78 @@ class AdvancedOidc
         $this->applyPatEntitlement((int) ($user['id'] ?? 0), $roles);
 
         return Frontcontroller::redirect(BASE_URL.'/dashboard/home');
+    }
+
+    // --- Logout (RP-initiated single logout) ------------------------------
+
+    /** Whether the current session was established through this OIDC flow. */
+    public function isOidcSession(): bool
+    {
+        return (bool) session('advancedOidc.viaOidc');
+    }
+
+    /**
+     * Whether a single logout (sign out of the IdP too) is possible — i.e. the
+     * IdP exposes an end-session endpoint. When false, only a local Leantime
+     * logout is offered.
+     */
+    public function canSingleLogout(): bool
+    {
+        return ($this->endpoints()['endSession'] ?? '') !== '';
+    }
+
+    /**
+     * Log the user out. Always destroys the Leantime session and clears this
+     * plugin's OIDC markers. When $alsoSignOutIdp is true and an end-session
+     * endpoint is available, redirects the browser to the IdP's RP-initiated
+     * logout (id_token_hint + post_logout_redirect_uri = <BASE_URL>/) so the IdP
+     * session ends too; otherwise redirects to the Leantime home.
+     */
+    public function logout(bool $alsoSignOutIdp): Response
+    {
+        // Build the IdP logout URL BEFORE destroying the session — it needs the
+        // stored id_token.
+        $target = $alsoSignOutIdp ? $this->buildEndSessionUrl() : '';
+
+        $this->authService->logout();
+        $this->forgetOidcSession();
+
+        return Frontcontroller::redirect($target !== '' ? $target : rtrim(BASE_URL, '/').'/');
+    }
+
+    /**
+     * IdP RP-initiated logout URL, or '' if no end-session endpoint is known.
+     * Sends id_token_hint (when stored) so a compliant IdP logs out without an
+     * extra confirmation, plus client_id (helps when no hint) and the post-logout
+     * redirect back to Leantime.
+     */
+    private function buildEndSessionUrl(): string
+    {
+        $endSession = $this->endpoints()['endSession'] ?? '';
+        if ($endSession === '') {
+            return '';
+        }
+
+        $params = ['post_logout_redirect_uri' => rtrim(BASE_URL, '/').'/'];
+
+        $idToken = (string) session('advancedOidc.idToken');
+        if ($idToken !== '') {
+            $params['id_token_hint'] = $idToken;
+        }
+
+        $clientId = $this->str('oidcClientId');
+        if ($clientId !== '') {
+            $params['client_id'] = $clientId;
+        }
+
+        return $endSession.'?'.http_build_query($params);
+    }
+
+    /** Clear this plugin's own session keys (core logout does not know them). */
+    private function forgetOidcSession(): void
+    {
+        session()->forget('advancedOidc.viaOidc');
+        session()->forget('advancedOidc.idToken');
     }
 
     // --- Resolution / provisioning (§E, §F) -------------------------------
@@ -442,8 +520,9 @@ class AdvancedOidc
         $auth = $this->str('oidcAuthUrl');
         $token = $this->str('oidcTokenUrl');
         $jwks = $this->str('oidcJwksUrl');
+        $endSession = trim((string) env('OIDC_AUTH_END_SESSION_URL', ''));
 
-        if ($auth === '' || $token === '' || $jwks === '') {
+        if ($auth === '' || $token === '' || $jwks === '' || $endSession === '') {
             $base = $this->str('oidcAutoDiscoverUrl');
             $base = $base !== '' ? $base : $this->str('oidcProviderUrl');
             $base = rtrim($base, '/');
@@ -455,6 +534,7 @@ class AdvancedOidc
                         $auth = $auth !== '' ? $auth : (string) ($wellKnown['authorization_endpoint'] ?? '');
                         $token = $token !== '' ? $token : (string) ($wellKnown['token_endpoint'] ?? '');
                         $jwks = $jwks !== '' ? $jwks : (string) ($wellKnown['jwks_uri'] ?? '');
+                        $endSession = $endSession !== '' ? $endSession : (string) ($wellKnown['end_session_endpoint'] ?? '');
                     }
                 } catch (\Throwable $e) {
                     report($e);
@@ -462,7 +542,7 @@ class AdvancedOidc
             }
         }
 
-        return self::$endpoints = ['auth' => $auth, 'token' => $token, 'jwks' => $jwks];
+        return self::$endpoints = ['auth' => $auth, 'token' => $token, 'jwks' => $jwks, 'endSession' => $endSession];
     }
 
     private function redirectUri(): string

@@ -62,6 +62,19 @@ EventDispatcher::add_filter_listener(
     }
 );
 
+// On authenticated pages, repoint the topbar "Logout" link to this plugin's
+// OIDC-aware logout route — but only for sessions established via OIDC (the
+// injector gates on the session flag server-side). Hooked on a loginInfo (user
+// menu) template event that fires just after the logout link is rendered. The
+// dispatched event name carries the compiled partial's path, so we match it with
+// a wildcard rather than guessing the exact context segment.
+EventDispatcher::add_event_listener(
+    '*beforeUserinfoDropdownMenuClose',
+    function ($payload = null): void {
+        app()->make(Services\LogoutPage::class)->injectLinkRewrite();
+    }
+);
+
 // Register the plugin's translations (Language/en-US.ini + ja-JP.ini) via the
 // official plugin Registration API. registerLanguageFiles() auto-discovers the
 // locale .ini files and, on the `pluginsEvents` hook, merges them into the live
