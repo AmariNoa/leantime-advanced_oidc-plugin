@@ -41,6 +41,7 @@ verification). It does **not** use or copy any commercial auth plugin.
 | --- | --- |
 | `GET /advancedOidc/login` | Start the flow: build the IdP authorize URL (with `state` + `nonce` in session) and redirect. |
 | `GET /advancedOidc/callback` | IdP redirect target: verify `state`, exchange the code, verify the ID token, gate on roles, resolve/provision the user, set the Leantime session, redirect to the dashboard. |
+| `GET /advancedOidc/logout` | OIDC-aware logout: confirmation page asking whether to also sign out of the IdP, then local logout (`?sso=0`) or local + RP-initiated IdP logout (`?sso=1`). |
 
 The login page button is injected via the `beforeRegcontentClose` template
 event, which fires **outside** the core `@if($oidcEnabled)` block — so the
@@ -49,6 +50,18 @@ in a plugin-owned table `zp_oidc_links` (created idempotently on install and
 lazily on first query). The reverse lookup is the JSON-RPC method
 `leantime.rpc.AdvancedOidc.AdvancedOidc.resolveLeantimeUserBySubject` and is
 **admin-gated** so the mapping cannot be enumerated by an arbitrary API key.
+
+### Single logout (sign out of the IdP too)
+
+For a session established via this plugin, the topbar **Logout** link is
+repointed (by a small script injected only for OIDC sessions) to
+`/advancedOidc/logout`, which shows a confirmation page: **sign out of Leantime
+only**, or **also sign out of SSO**. The latter destroys the Leantime session
+and then redirects to the IdP's **RP-initiated logout** (`end_session_endpoint`)
+with `id_token_hint` (the id_token kept server-side at login) and
+`post_logout_redirect_uri = <BASE_URL>/`. Non-OIDC sessions, and IdPs that expose
+no end-session endpoint, fall back to the normal local logout (no confirmation).
+The `end_session_endpoint` is taken from discovery (or `OIDC_AUTH_END_SESSION_URL`).
 
 ### Resolution / provisioning order
 
@@ -142,6 +155,7 @@ plugin can target IdPs other than Keycloak:
 | `OIDC_AUTH_ALLOWED_ROLES` | Comma-separated IdP roles permitted to sign in. **Empty/unset = deny everyone** (fail-closed); must be set explicitly. |
 | `OIDC_AUTH_ROLES_CLAIM` | Dot-path to the roles array, looked up in the ID token then the verified access token. Default `realm_access.roles` (Keycloak realm roles). For client roles use e.g. `resource_access.<client>.roles`. |
 | `OIDC_AUTH_REDIRECT_URI` | Optional explicit redirect URI. Defaults to `<BASE_URL>/advancedOidc/callback` — register this in the IdP client. |
+| `OIDC_AUTH_END_SESSION_URL` | Optional explicit IdP end-session endpoint (for single logout). Defaults to the `end_session_endpoint` from discovery; if neither is available, single logout is not offered. |
 | `OIDC_PAT_ISSUE_ROLES` | Comma-separated IdP roles that entitle a user to **issue Personal Access Tokens** via the companion `PersonalAccessTokenAuth` plugin. Independent of `OIDC_AUTH_ALLOWED_ROLES` (login). Empty/unset = no one may issue (fail-closed). Read from the same claim as the login gate (`OIDC_AUTH_ROLES_CLAIM`). |
 
 ### PAT issuance integration (PersonalAccessTokenAuth plugin)
@@ -175,6 +189,9 @@ On the OIDC client used by Leantime:
    reads — so no extra ID-token mapper is needed.
 3. **Set `OIDC_AUTH_ALLOWED_ROLES`** to that role name (e.g. a realm role like
    `app-login`). Until it is set, every login is denied (fail-closed).
+4. **For single logout**, add `<BASE_URL>/` to the client's **Valid post logout
+   redirect URIs** — otherwise the IdP rejects the RP-initiated logout. (Optional;
+   only needed if you want the "also sign out of SSO" choice to work.)
 
 ## Migrating from core OIDC
 
