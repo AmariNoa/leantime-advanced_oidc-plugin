@@ -33,9 +33,9 @@ class LogoutPage
      * service so __() localizes this page even when session('usersettings.language')
      * is unset (the condition the core plugin-language merge requires). en-US is
      * always present (core merges it), so we only add the active locale's overrides
-     * when we ship a file for it. Returns the resolved locale.
+     * when we ship a file for it.
      */
-    private function ensurePluginLanguageForActiveLocale(): string
+    private function ensurePluginLanguageForActiveLocale(): void
     {
         $language = app()->make(Language::class);
         $locale = $language->getCurrentLanguage();
@@ -47,8 +47,6 @@ class LogoutPage
                 $language->mergeLanguageArray($strings);
             }
         }
-
-        return $locale;
     }
 
     /** Repoint the topbar logout link to this plugin's route, OIDC sessions only. */
@@ -79,15 +77,12 @@ class LogoutPage
         // whose language comes from a cookie / company default / Accept-Language
         // rather than a saved setting — so without this the page would stay en-US
         // while the rest of the UI is localized.
-        $locale = $this->ensurePluginLanguageForActiveLocale();
+        $this->ensurePluginLanguageForActiveLocale();
 
         $title = $this->e(__('advancedOidc.logout.title'));
         $question = $this->e(__('advancedOidc.logout.question'));
         $labelBoth = $this->e(__('advancedOidc.logout.ssoToo'));
         $labelOnly = $this->e(__('advancedOidc.logout.leantimeOnly'));
-
-        // [ADVOIDC-DBG temporary]
-        $dbg = $this->e('DBG locale=['.$locale.']');
 
         $css = 'body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;'
             .'font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:#f4f5f7;color:#2b2b2b}'
@@ -102,7 +97,6 @@ class LogoutPage
             .'<meta name="viewport" content="width=device-width, initial-scale=1">'
             .'<title>'.$title.'</title><style>'.$css.'</style></head><body>'
             .'<div class="card"><h1>'.$title.'</h1><p>'.$question.'</p>'
-            .'<p style="font-size:11px;color:#999">'.$dbg.'</p>'
             .'<a class="btn primary" href="'.$both.'">'.$labelBoth.'</a>'
             .'<a class="btn secondary" href="'.$only.'">'.$labelOnly.'</a>'
             .'</div></body></html>';

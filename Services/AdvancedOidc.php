@@ -107,6 +107,12 @@ class AdvancedOidc
         $nonce = bin2hex(random_bytes(16));
         session(['advancedOidc.oauthState' => $state]);
         session(['advancedOidc.oauthNonce' => $nonce]);
+        // Force immediate session save: Leantime core's StartSession middleware
+        // persists changes lazily via mergeSessionChanges() after response is
+        // built, which can miss values set by plugin controllers when the
+        // response is a redirect. Without this, /advancedOidc/callback finds
+        // no expectedState in the session and rejects the flow (invalidState).
+        session()->save();
 
         return $authUrl.'?'.http_build_query([
             'response_type' => 'code',
